@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuickPrint - Shop setup</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="owner.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen font-sans">
+  <header class="bg-indigo-700 text-white p-4 flex flex-wrap gap-3 justify-between items-center print:hidden">
+    <h1 class="text-lg font-bold">Shop setup</h1>
+    <nav class="flex gap-4 text-sm"><button onclick="signOut()" class="underline">Sign out</button></nav>
+  </header>
+  <main class="max-w-md mx-auto p-4">
+      <form id="setup-form" class="bg-white p-5 rounded-xl shadow space-y-4 no-print">
+        <h2 class="text-lg font-bold text-slate-800 border-b pb-2">Shop details and rates</h2>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">Shop Name</label>
+          <input id="shop-name" required placeholder="e.g., Sri Sai Xerox" class="w-full border rounded-lg p-2.5" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-sm font-medium mb-1">Shop ID (no spaces)</label>
+            <input id="shop-slug" required placeholder="sri-sai-xerox" class="w-full border rounded-lg p-2.5 lowercase" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium mb-1">Your UPI ID (PhonePe / GPay / Paytm)</label>
+          <input id="upi-id" required placeholder="yourname@ybl or 98xxxx@okaxis" class="w-full border rounded-lg p-2.5" />
+        </div>
+
+        <div class="border-t pt-3">
+          <p class="text-sm font-semibold mb-2">Per-Page / Per-Sheet Rates (₹)</p>
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            <div>
+              <label class="block text-slate-600">B&W Single Side (₹)</label>
+              <input id="bw-single" type="number" step="0.5" value="2" required class="w-full border rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-600">B&W Double Side (₹)</label>
+              <input id="bw-double" type="number" step="0.5" value="3" required class="w-full border rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-600">Color Single Side (₹)</label>
+              <input id="color-single" type="number" step="0.5" value="10" required class="w-full border rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-600">Color Double Side (₹)</label>
+              <input id="color-double" type="number" step="0.5" value="15" required class="w-full border rounded-lg p-2" />
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" id="save-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-lg shadow">
+          Save shop
+        </button>
+      </form>
+
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const fields = { "shop-name": "name", "shop-slug": "slug", "upi-id": "upi_id", "bw-single": "bw_single",
+      "bw-double": "bw_double", "color-single": "color_single", "color-double": "color_double" };
+    const editing = new URLSearchParams(location.search).has("edit");
+    let existing = null;
+
+    requireOwner().then(({ shop }) => {
+      if (!shop) return;
+      if (!editing) return location.replace("admin.html");
+      existing = shop;
+      for (const id in fields) $(id).value = shop[fields[id]];
+      $("shop-slug").readOnly = true;
+    });
+
+    $("setup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const shop = {};
+      for (const id in fields) shop[fields[id]] = id.startsWith("bw") || id.startsWith("color")
+        ? parseFloat($(id).value) : $(id).value.trim();
+      shop.slug = shop.slug.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      $("save-btn").disabled = true;
+      const { error } = existing
+        ? await db.from("shops").update(shop).eq("slug", existing.slug)
+        : await db.from("shops").insert(shop);
+      $("save-btn").disabled = false;
+      if (error) return alert("Could not save: " + error.message);
+      location.href = existing ? "admin.html" : "qr.html";
+    });
+  </script>
+</body>
+</html>
