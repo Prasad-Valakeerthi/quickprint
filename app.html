@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickPrint</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="owner.js"></script>
+</head>
+<body class="bg-slate-100 h-screen flex flex-col">
+  <header class="bg-indigo-700 text-white p-3 flex flex-wrap gap-2 items-center justify-between">
+    <h1 class="font-bold">QuickPrint</h1>
+    <nav id="tabs" class="flex flex-wrap gap-1 text-sm"></nav>
+    <button onclick="signOut()" class="underline text-sm">Sign out</button>
+  </header>
+  <main id="views" class="flex-1 min-h-0"></main>
+  <script>
+    const frames = {};
+    function show(src) {
+      if (!frames[src]) {
+        frames[src] = Object.assign(document.createElement("iframe"), { src, className: "w-full h-full" });
+        document.getElementById("views").append(frames[src]);
+      }
+      for (const key in frames) frames[key].hidden = key !== src;
+      for (const b of document.getElementById("tabs").children)
+        b.className = "px-3 py-1 rounded-lg " + (b.dataset.src === src ? "bg-white text-indigo-700 font-bold" : "");
+    }
+
+    requireOwner().then(async ({ shop }) => {
+      const tabs = shop
+        ? [["admin.html", "Queue"], ["qr.html", "QR poster"], ["setup.html?edit", "Rates"]]
+        : [["setup.html", "Set up shop"]];
+      const { error } = await db.rpc("admin_shops");
+      if (!error) {
+        if (!shop) tabs.length = 0;
+        tabs.push(["manage.html", "Earnings"]);
+      }
+      for (const [src, label] of tabs) {
+        const b = document.createElement("button");
+        b.textContent = label;
+        b.dataset.src = src;
+        b.onclick = () => show(src);
+        document.getElementById("tabs").append(b);
+      }
+      show(tabs[0][0]);
+    });
+  </script>
+</body>
+</html>
