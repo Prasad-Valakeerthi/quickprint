@@ -298,4 +298,129 @@
       btn.textContent = "Saving...";
       btn.disabled = true;
 
-      const slug = document.getElementById("shop-slug").value.trim().toLowerCase().replace(/[^a
+      const slug = document.getElementById("shop-slug").value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      const shop = {
+        slug,
+        name: document.getElementById("shop-name").value.trim(),
+        upi_id: document.getElementById("upi-id").value.trim(),
+        admin_pin: document.getElementById("admin-pin").value.trim(),
+        bw_single: parseFloat(document.getElementById("bw-single").value),
+        bw_double: parseFloat(document.getElementById("bw-double").value),
+        color_single: parseFloat(document.getElementById("color-single").value),
+        color_double: parseFloat(document.getElementById("color-double").value),
+      };
+
+      const { error } = await db.from("shops").upsert(shop);
+      btn.textContent = "Save Shop & Generate Counter QR";
+      btn.disabled = false;
+
+      if (error) {
+        alert("Error saving shop: " + error.message);
+        return;
+      }
+
+      currentSlug = slug;
+      activeShop = shop;
+      isUnlocked = true;
+      localStorage.setItem("xerox_shop_slug", slug);
+      populateForm(shop);
+      subscribeOrders();
+      loadOrders();
+    });
+
+    async function loadOrders() {
+      if (!currentSlug || !isUnlocked) return;
+      const { data, error } = await db
+        .from("orders")
+        .select("*")
+        .eq("shop_slug", currentSlug)
+        .neq("status", "printed")
+        .order("created_at", { ascending: false });
+
+      if (error) return console.error(error);
+
+      document.getElementById("queue-count").textContent = data.length;
+      const container = document.getElementById("orders-list");
+      if (data.length === 0) {
+        container.innerHTML = `<div class="md:col-span-2 bg-white p-8 rounded-xl text-center text-slate-500 shadow">No pending print jobs.</div>`;
+        return;
+      }
+
+      container.innerHTML = data.map(o => `
+        <div class="bg-white p-4 rounded-xl shadow border-l-4 ${o.status === 'paid' ? 'border-emerald-500' : 'border-amber-500'} space-y-2">
+          <div class="flex justify-between items-start">
+            <div>
+              <span class="bg-slate-900 text-white text-xs font-bold px-2 py-0.5 rounded">#${o.token}</span>
+              <span class="ml-1 text-xs font-bold uppercase ${o.status === 'paid' ? 'text-emerald-600' : 'text-amber-600'}">
+                ${o.status === 'paid' ? '✅ Paid' : '⏳ Collect ₹' + o.total_amount}
+              </span>
+              <p class="font-semibold text-sm mt-1 truncate max-w-[240px]">${o.file_name}</p>
+            </div>
+            <div class="text-right">
+              <p class="text-xl font-extrabold text-indigo-700">₹${o.total_amount}</p>
+            </div>
+          </div>
+
+          <div class="text-xs text-slate-600 bg-slate-50 p-2 rounded flex justify-between">
+            <span>${o.pages} pgs × ${o.copies} copies</span>
+            <span class="font-semibold uppercase">${o.color_mode} • ${o.sides}-side</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-1">
+            ${o.status !== 'paid' ? `
+              <button type="button" onclick="markPaid('${o.id}')" class="bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold py-2 rounded-lg">
+                Mark Paid
+              </button>
+            ` : `<span class="bg-emerald-100 text-emerald-700 text-xs font-bold py-2 rounded-lg text-center">Paid ✓</span>`}
+            <a href="${o.file_url}" target="_blank" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2 rounded-lg text-center">
+              Open & Print
+            </a>
+            <button type="button" onclick="completeAndDelete('${o.id}', '${o.file_path}')" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2 rounded-lg">
+              Done & Clear
+            </button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function markPaid(id) {
+      await db.from("orders").update({ status: "paid" }).eq("id", id);
+      loadOrders();
+    }
+
+    async function completeAndDelete(id, filePath) {
+      if (!confirm("Mark printed and permanently delete the customer's file?")) return;
+      await db.storage.from("print-jobs").remove([filePath]);
+      await db.from("orders").update({ status: "printed" }).eq("id", id);
+      loadOrders();
+    }
+
+    function subscribeOrders() {
+      if (realtimeSub) db.removeChannel(realtimeSub);
+      realtimeSub = db.channel("orders-channel")
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "orders", filter: `shop_slug=eq.${currentSlug}` }, () => {
+          playBeep();
+          loadOrders();
+        })
+        .subscribe();
+    }
+
+    (async () => {
+      if (!currentSlug) {
+        isUnlocked = true;
+        switchTab("setup");
+        return;
+      }
+      const { data: shop } = await db.from("shops").select("*").eq("slug", currentSlug).single();
+      if (!shop) {
+        isUnlocked = true;
+        switchTab("setup");
+        return;
+      }
+      activeShop = shop;
+      document.getElementById("pin-shop-label").textContent = shop.name;
+      document.getElementById("pin-modal").classList.remove("hidden");
+    })();
+  </script>
+</body>
+</html>
